@@ -244,7 +244,7 @@
                   raise |expected-draft-state
               decode-map-as data 'app.schema/DraftState
           :examples $ []
-          :schema $ quote $ Fn Input (-> DraftState) (:generics Input)
+          :schema $ quote $ Fn Input (-> DraftState) (:generics Input) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |persisted-draft-roundtrip)
             :code $ quote $ let
                 draft $ DraftState :draft "|031 合成文本 🐈\n\n\"quoted\"\n"
