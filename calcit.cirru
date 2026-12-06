@@ -63,7 +63,7 @@
           :code $ quote $ defn draft->json (draft)
             decode-map-as
               js/JSON.stringify
-                to-js-data $ .split-lines draft
+                calcit.js/to-js-data $ .split-lines draft
                 , nil 2
               , 'String
           :examples $ []
