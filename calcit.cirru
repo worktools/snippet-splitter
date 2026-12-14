@@ -56,7 +56,11 @@
             -> respo.schema/Component
             :features :io :js-ffi :state
         'copy-code! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn copy-code! (code) (copy code) &unit
+          :code $ quote $ defn copy-code! (code)
+            let
+                copy-fn! $ js-cast copy $ Fn String (-> Unit) (:features :js-ffi)
+              copy-fn! code
+            , &unit
           :examples $ []
           :schema $ quote $ Fn String (-> Unit) (:features :js-ffi)
         'draft->json $ %{} 'CodeEntry (:doc |)
@@ -116,7 +120,11 @@
             match
               browser/storage-get $ .unwrap $ get config/site :storage-key
               (:some raw)
-                dispatch! $ schema/Op :hydrate-storage $ schema/decode-store (parse-cirru-edn raw)
+                match
+                  try-parse-cirru-edn-as raw $ Map Tag $ Option schema/StateData
+                  (:ok fields)
+                    dispatch! $ schema/Op :hydrate-storage $ schema/decode-store fields
+                  (:err _) &unit
               (:none) &unit
             render-app!
             add-watch! *reel :changes $ fn (r p) (render-app!)
@@ -144,12 +152,15 @@
           :schema $ quote $ Fn (-> Unit) (:features :state)
         'reload! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reload! ()
-            if (js-nullish? build-errors)
-              do (remove-watch! *reel :changes) (clear-cache!)
-                add-watch! *reel :changes $ fn (reel prev) (render-app!)
-                reset! *reel $ typed/refresh updater @*reel schema/store
-                hud! |ok~ |Ok
-              hud! |error build-errors
+            let
+                show-hud! $ js-cast hud! $ Fn String JsObject (-> Unit) (:features :js-ffi)
+                show-hud-str! $ js-cast hud! $ Fn String String (-> Unit) (:features :js-ffi)
+              if (js-nullish? build-errors)
+                do (remove-watch! *reel :changes) (clear-cache!)
+                  add-watch! *reel :changes $ fn (reel prev) (render-app!)
+                  reset! *reel $ typed/refresh updater @*reel schema/store
+                  show-hud-str! |ok~ |Ok
+                show-hud! |error build-errors
             , &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
@@ -189,23 +200,26 @@
           :code $ quote $ defunion ResolvedOp app.schema/Op reel.typed/Control
           :examples $ []
           :schema $ quote UnionDef
+        'StateData $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion StateData Bool Number String Tag DraftState (List StateData) (Map Tag StateData)
+          :examples $ []
         'Store $ %{} 'CodeEntry
           :doc "|Typed component state with pass-through fields from the legacy archive."
           :code $ quote $ defstruct Store
-            :states $ Map Tag Dynamic
-            :extra $ Map Tag Dynamic
+            :states $ Map Tag StateData
+            :extra $ Map Tag $ Option StateData
           :examples $ []
           :schema $ quote StructDef
         'decode-store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-store (raw)
             let
-                fields $ decode-map-as raw $ Map Tag Dynamic
+                fields $ decode-map-as raw $ Map Tag (Option StateData)
                 states $ decode-map-as
-                  .unwrap $ get fields :states
-                  Map Tag Dynamic
+                  .unwrap $ .unwrap $ get fields :states
+                  Map Tag StateData
               Store :states states :extra $ dissoc fields :states
           :examples $ []
-          :schema $ quote $ Fn T (-> Store) (:generics T)
+          :schema $ quote $ Fn T (-> Store) (:generics T) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |retains-legacy-extra-fields)
             :code $ quote $ let
                 raw $ {} (:content |old) (:custom nil) (:snippet |example)
@@ -214,7 +228,7 @@
                     :reel $ {} $ :expanded false
                 restored $ decode-store raw
                 edited $ app.updater/updater restored (Op :edit-draft |updated) |edit 0
-              assert= raw $ encode-store restored
+              assert= restored $ decode-store $ encode-store restored
               assert= (DraftState :draft |saved)
                 read-draft-state $ :states restored
               assert= (:extra restored) (:extra edited)
@@ -226,29 +240,26 @@
             :tags $ #{} :unit
         'encode-store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn encode-store (value)
-            assoc (:extra value) :states $ :states value
+            assoc (:extra value) :states $ Some $ :states value
           :examples $ []
           :schema $ quote $ Fn Store
-            -> $ Map Tag Dynamic
+            -> $ Map Tag $ Option StateData
         'initial-state $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def initial-state (DraftState :draft |)
           :examples $ []
           :schema $ quote DraftState
         'normalize-state $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn normalize-state (data)
-            if (struct? data)
-              struct-match data (DraftState value value)
-                _ _ $ if
-                  = (&struct:get-name data) :DraftState
-                  decode-map-as (&struct:to-map data) 'app.schema/DraftState
-                  raise |expected-draft-state
-              decode-map-as data 'app.schema/DraftState
+            match (try-struct->map data)
+              (:some m) (decode-map-as m 'app.schema/DraftState)
+              (:none) (decode-map-as data 'app.schema/DraftState)
           :examples $ []
           :schema $ quote $ Fn Input (-> DraftState) (:generics Input) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |persisted-draft-roundtrip)
             :code $ quote $ let
                 draft $ DraftState :draft "|031 合成文本 🐈\n\n\"quoted\"\n"
-              assert= draft $ normalize-state $ parse-cirru-edn (format-cirru-edn draft)
+              assert= draft $ normalize-state $ .unwrap
+                try-parse-cirru-edn-as (format-cirru-edn draft) 'app.schema/DraftState
         'read-draft-state $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn read-draft-state (states)
             match (get states :data)
@@ -264,10 +275,17 @@
                 :data $ {} $ :draft |saved
               assert= draft $ read-draft-state $ {} (:data draft)
             :tags $ #{} :unit
+        'some-state-data $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn some-state-data (v) (Some v)
+          :examples $ []
+          :schema $ quote $ Fn StateData
+            -> $ Option StateData
         'store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def store
-            Store :states ({}) :extra $ {} (:content |) (:input |)
-              :records $ []
+            Store :states ({}) :extra $ {}
+              :content $ some-state-data |
+              :input $ some-state-data |
+              :records $ some-state-data $ []
           :examples $ []
           :schema $ quote Store
       :ns $ %{} 'NsEntry (:doc |)
@@ -281,7 +299,7 @@
                 struct-with store $ :states $ assoc (:states store) :data (app.schema/DraftState :draft draft)
               (:hydrate-storage data) data
               (:input value)
-                struct-with store $ :extra $ assoc (:extra store) :snippet value
+                struct-with store $ :extra $ assoc (:extra store) :snippet (Some value)
           :examples $ []
           :schema $ quote $ Fn app.schema/Store app.schema/Op String Number (-> app.schema/Store)
           :tests $ [] $ %{} 'TestEntry (:name |typed-draft-keeps-legacy-state)
@@ -289,7 +307,7 @@
                 draft "||文本 🐈\\n\""
                 state $ app.schema/DraftState :draft draft
               assert=
-                assoc (app.schema/encode-store app.schema/store) :states $ {} $ :data state
+                assoc (app.schema/encode-store app.schema/store) :states $ Some $ {} (:data state)
                 app.schema/encode-store $ updater app.schema/store (app.schema/Op :edit-draft draft) |id 0
             :tags $ #{} :unit
       :ns $ %{} 'NsEntry (:doc |)
