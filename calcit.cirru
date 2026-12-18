@@ -25,7 +25,7 @@
                   span $ {}
                   button $ {} (:style ui/button) (:inner-text |Copy)
                     :on-click $ fn (e d!)
-                      hint-fn $ Fn respo.schema/RespoEvent
+                      fn-type $ Fn respo.schema/RespoEvent
                         Fn schema/Op $ -> Unit
                         -> Unit
                       copy-code! code
@@ -35,7 +35,7 @@
                     :style $ .merge ui/expand ui/textarea $ {} (:font-family ui/font-code)
                     :value $ :draft state
                     :on-input $ fn (e d!)
-                      hint-fn $ Fn respo.schema/RespoEvent
+                      fn-type $ Fn respo.schema/RespoEvent
                         Fn schema/Op $ -> Unit
                         -> Unit
                       d! $ app.schema/Op :edit-draft $ decode-map-as (:value e) 'String
@@ -52,7 +52,7 @@
                   , None
           :examples $ []
           :schema $ quote $ Fn (reel.typed/State schema/Op schema/Store)
-            Fn reel.typed/Control (-> Unit) (:features :state)
+            Fn reel.typed/Control (-> Unit) (:features :io :state)
             -> respo.schema/Component
             :features :io :js-ffi :state
         'copy-code! $ %{} 'CodeEntry (:doc |)
@@ -107,13 +107,14 @@
               (reel.typed/Control control) (typed/apply-control updater @*reel control)
               (app.schema/Op action)
                 typed/record-op updater @*reel action (generate-id!) (host/now-ms)
+            render-app!
             , &unit
           :examples $ []
-          :schema $ quote $ Fn schema/ResolvedOp (-> Unit) (:features :state)
+          :schema $ quote $ Fn schema/ResolvedOp (-> Unit) (:features :io :state)
         'dispatch-event! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn dispatch-event! (op) (dispatch! op)
           :examples $ []
-          :schema $ quote $ Fn schema/Op (-> Unit) (:features :state)
+          :schema $ quote $ Fn schema/Op (-> Unit) (:features :io :state)
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! ()
             println "|Running mode:" $ if config/dev? |dev |release
@@ -127,7 +128,6 @@
                   (:err _) &unit
               (:none) &unit
             render-app!
-            add-watch! *reel :changes $ fn (r p) (render-app!)
             listen-devtools-toggle! |a $ fn () $ dispatch! (reel.typed/Control :toggle)
             browser/add-event-listener! |beforeunload $ fn (event) (persist-storage!)
             browser/set-interval! persist-storage! 60000
@@ -142,7 +142,7 @@
         'on-control! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn on-control! (control) (dispatch! control)
           :examples $ []
-          :schema $ quote $ Fn typed/Control (-> Unit) (:features :state)
+          :schema $ quote $ Fn typed/Control (-> Unit) (:features :io :state)
         'persist-storage! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn persist-storage! ()
             browser/storage-set!
@@ -156,9 +156,9 @@
                 show-hud! $ js-cast hud! $ Fn String JsObject (-> Unit) (:features :js-ffi)
                 show-hud-str! $ js-cast hud! $ Fn String String (-> Unit) (:features :js-ffi)
               if (js-nullish? build-errors)
-                do (remove-watch! *reel :changes) (clear-cache!)
-                  add-watch! *reel :changes $ fn (reel prev) (render-app!)
+                do (clear-cache!)
                   reset! *reel $ typed/refresh updater @*reel schema/store
+                  render-app!
                   show-hud-str! |ok~ |Ok
                 show-hud! |error build-errors
             , &unit
@@ -222,7 +222,7 @@
           :schema $ quote $ Fn T (-> Store) (:generics T) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |retains-legacy-extra-fields)
             :code $ quote $ let
-                raw $ {} (:content |old) (:custom nil) (:snippet |example)
+                raw $ {} (:content |old) (:custom None) (:snippet |example)
                   :states $ {}
                     :data $ {} $ :draft |saved
                     :reel $ {} $ :expanded false
