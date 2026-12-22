@@ -203,6 +203,7 @@
         'StateData $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defunion StateData Bool Number String Tag DraftState (List StateData) (Map Tag StateData)
           :examples $ []
+          :schema $ quote UnionDef
         'Store $ %{} 'CodeEntry
           :doc "|Typed component state with pass-through fields from the legacy archive."
           :code $ quote $ defstruct Store
